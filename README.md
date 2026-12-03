@@ -1,41 +1,41 @@
 # HBentory
 
-Sistema de gestion de inventario por sucursales basado en microservicios y consultas en lenguaje natural mediante un agente de IA.
+Microservices-based branch inventory management system with natural-language queries powered by an AI agent.
 
-- **PostgreSQL:** almacena solo `roles`, `branches`, `users` y `stock` (`branch_id`, `product_id`, `quantity`).
-- **External Product API:** fuente unica de verdad (solo lectura) para el catalogo de productos (SKU, nombre, descripcion, categoria, marca y precio).
+- **PostgreSQL:** stores only `roles`, `branches`, `users`, and `stock` (`branch_id`, `product_id`, `quantity`).
+- **External Product API:** single source of truth (read-only) for the product catalog (SKU, name, description, category, brand, and price).
 
-## Arquitectura
+## Architecture
 
-- **PostgreSQL** (`127.0.0.1:5432`, [`compose.yml`](compose.yml)): base relacional de inventario, usuarios, roles y sucursales.
-- **External Product API** (`http://127.0.0.1:5001`, [`hbntory-products-api/`](hbntory-products-api/README.md)): catalogo REST de solo lectura.
-- **MCP Toolbox for Databases** (`http://127.0.0.1:5000`, [`tools.yaml`](tools.yaml)): consultas SQL parametrizadas de solo lectura sobre `stock` y `branches`.
-- **Product MCP Server** (`http://127.0.0.1:8100/mcp`, [`product_mcp.py`](src/hbentory/product_mcp_server/product_mcp.py)): servidor FastMCP HTTP sobre la External Product API.
-- **Backoffice Service** (`http://127.0.0.1:8000`, [`backoffice/app.py`](src/hbentory/backoffice/app.py)): API FastAPI + UI administrativa con JWT, Argon2id y RBAC (`admin` / `common`).
-- **AI Query Service** (`http://127.0.0.1:8001`, [`ai_service/app.py`](src/hbentory/ai_service/app.py)): FastAPI + Google ADK (`POST /chat`) conectado a ambos MCP.
-- **Client Web** (`http://127.0.0.1:8002`, [`client_web/app.py`](src/hbentory/client_web/app.py)): chat web publico y proxy (`POST /api/chat`) hacia `ai_service`.
+- **PostgreSQL** (`127.0.0.1:5432`, [`compose.yml`](compose.yml)): relational database for inventory, users, roles, and branches.
+- **External Product API** (`http://127.0.0.1:5001`, [`hbntory-products-api/`](hbntory-products-api/README.md)): read-only REST product catalog.
+- **MCP Toolbox for Databases** (`http://127.0.0.1:5000`, [`tools.yaml`](tools.yaml)): parameterized read-only SQL queries over `stock` and `branches`.
+- **Product MCP Server** (`http://127.0.0.1:8100/mcp`, [`product_mcp.py`](src/hbentory/product_mcp_server/product_mcp.py)): FastMCP HTTP server wrapping the External Product API.
+- **Backoffice Service** (`http://127.0.0.1:8000`, [`backoffice/app.py`](src/hbentory/backoffice/app.py)): FastAPI API + admin UI with JWT, Argon2id, and RBAC (`admin` / `common`).
+- **AI Query Service** (`http://127.0.0.1:8001`, [`ai_service/app.py`](src/hbentory/ai_service/app.py)): FastAPI + Google ADK (`POST /chat`) connected to both MCP servers.
+- **Client Web** (`http://127.0.0.1:8002`, [`client_web/app.py`](src/hbentory/client_web/app.py)): public web chat and proxy (`POST /api/chat`) to `ai_service`.
 
-Mas detalle en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for more details.
 
-## Configuracion
+## Setup
 
-Prerrequisitos: `Python >= 3.11`, `uv`, `Docker` y `Docker Compose`.
+Prerequisites: `Python >= 3.11`, `uv`, `Docker`, and `Docker Compose`.
 
 ```bash
 uv sync
 cp .env.example .env
 ```
 
-Variables en `.env` (ver [`.env.example`](.env.example)):
+Environment variables in `.env` (see [`.env.example`](.env.example)):
 
-- **Requeridas:** `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET_KEY`, `PRODUCT_API_URL` (`http://127.0.0.1:5001`), `GOOGLE_API_KEY`, `TOOLBOX_URL` (`http://127.0.0.1:5000`), `MCP_URL` (`http://127.0.0.1:8100/mcp`), `AI_SERVICE_URL` (`http://127.0.0.1:8001`).
-- **Opcionales:** `ADMIN_PASSWORD` (`admin_secret_123`), `COMMON_PASSWORD` (`common_secret_123`), `DATABASE_URL`, `PRODUCT_API_TIMEOUT` (`5.0`).
+- **Required:** `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET_KEY`, `PRODUCT_API_URL` (`http://127.0.0.1:5001`), `GOOGLE_API_KEY`, `TOOLBOX_URL` (`http://127.0.0.1:5000`), `MCP_URL` (`http://127.0.0.1:8100/mcp`), `AI_SERVICE_URL` (`http://127.0.0.1:8001`).
+- **Optional:** `ADMIN_PASSWORD` (`admin_secret_123`), `COMMON_PASSWORD` (`common_secret_123`), `DATABASE_URL`, `PRODUCT_API_TIMEOUT` (`5.0`).
 
-## Ejecucion
+## Running the Services
 
-Levanta cada servicio en una terminal desde la raiz del repo, en este orden:
+Start each service in its own terminal from the repository root, in this order:
 
-1. **PostgreSQL** e inicializacion de tablas y datos seed (solo la primera vez):
+1. **PostgreSQL** and initial schema/seed data (first run only):
 
    ```bash
    docker compose up -d --wait db
@@ -78,36 +78,36 @@ Levanta cada servicio en una terminal desde la raiz del repo, en este orden:
    uv run uvicorn hbentory.client_web.app:app --host 127.0.0.1 --port 8002
    ```
 
-## Uso Rapido
+## Quick Usage
 
-- **Backoffice:** `http://127.0.0.1:8000/` (Swagger en `/docs`).
-  - `admin_user` / `admin_secret_123` (`admin`): gestiona usuarios `common`, consulta sucursales y catalogo; no opera stock (`403`).
-  - `common_norte` y `common_centro` / `common_secret_123` (`common`): consultan catalogo y operan stock (`add` / `remove`) solo en su sucursal asignada.
-- **Client Web (publico):** `http://127.0.0.1:8002/`. Envia consultas a `POST /api/chat` con `{"query": "..."}` (y `session_id` opcional en memoria).
-  - Ejemplos: *"Dame el detalle del producto HB-LAP-1001"*, *"Que productos hay disponibles en Sucursal Norte?"*, *"En que sucursales hay stock de HB-MSE-4201?"*.
+- **Backoffice:** `http://127.0.0.1:8000/` (Swagger UI at `/docs`).
+  - `admin_user` / `admin_secret_123` (`admin`): manages `common` users, views branches and catalog; cannot operate stock (`403`).
+  - `common_norte` and `common_centro` / `common_secret_123` (`common`): view catalog and update stock (`add` / `remove`) only for their assigned branch.
+- **Client Web (public):** `http://127.0.0.1:8002/`. Sends queries to `POST /api/chat` with `{"query": "..."}` (and optional in-memory `session_id`).
+  - Examples: *"Give me the details for product HB-LAP-1001"*, *"What products are available in Sucursal Norte?"*, *"Which branches have stock of HB-MSE-4201?"*.
 
-## Pruebas
+## Testing
 
 ```bash
-# Suite automatizada (33 tests)
+# Automated test suite (33 tests)
 uv run python -m unittest discover -s src/hbentory -p "test_*.py" -v
 
-# Prueba manual contra Product MCP Server vivo
+# Manual test against a live Product MCP Server
 uv run python -m hbentory.product_mcp_server.tests
 
-# Smoke test de External Product API
+# External Product API smoke test
 python3 hbntory-products-api/scripts/smoke_test.py http://127.0.0.1:5001
 ```
 
-Verificacion rapida del chat E2E:
+Quick E2E chat check:
 
 ```bash
-curl -sS -X POST http://127.0.0.1:8002/api/chat -H "Content-Type: application/json" -d '{"query":"Que productos hay disponibles en Sucursal Norte?"}'
+curl -sS -X POST http://127.0.0.1:8002/api/chat -H "Content-Type: application/json" -d '{"query":"What products are available in Sucursal Norte?"}'
 ```
 
-## Limitaciones Conocidas
+## Known Limitations
 
-- Sin streaming: `POST /api/chat` es sincrono (timeout `60s`).
-- Sesiones e historial solo en memoria (`InMemorySessionService` y navegador); no persisten al recargar ni al reiniciar.
-- El modelo `gemini-3.5-flash-lite` en capa gratuita puede devolver `429`, expuesto como `503`.
-- Backoffice sin TLS, sin creacion de nuevos `admin` y sin paginacion en UI.
+- No streaming: `POST /api/chat` is synchronous (`60s` timeout).
+- Sessions and history are in-memory only (`InMemorySessionService` and browser memory); they do not persist across page reloads or service restarts.
+- The `gemini-3.5-flash-lite` model on the free tier may return `429`, which is surfaced as `503`.
+- Backoffice has no TLS, no creation of additional `admin` users, and no client-side pagination in the UI.

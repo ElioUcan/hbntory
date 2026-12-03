@@ -1,42 +1,42 @@
-# HBentory - Arquitectura del Sistema
+# HBentory - System Architecture
 
-Documento de arquitectura de alto nivel para **HBentory**, un sistema basado en microservicios para la gestión de inventario por sucursal y consultas en lenguaje natural mediante agentes de IA.
+High-level architecture document for **HBentory**, a microservices-based system for branch inventory management and natural-language queries powered by AI agents.
 
 ---
 
-## 1. Diagrama de Arquitectura del Sistema
+## 1. System Architecture Diagram
 
 ```mermaid
 flowchart LR
-    subgraph Users["Usuarios"]
-        AnonUser["Usuario Anónimo\n(Navegador)"]
-        StaffUser["Usuario Interno / Admin\n(Navegador)"]
+    subgraph Users["Users"]
+        AnonUser["Anonymous User\n(Browser)"]
+        StaffUser["Internal User / Admin\n(Browser)"]
     end
 
-    subgraph Frontend["Interfaces Web"]
+    subgraph Frontend["Web Interfaces"]
         ClientUI["Client Web Interface\n(HTML / CSS / JS)"]
         BackofficeUI["Backoffice UI\n(HTML / CSS / JS)"]
     end
 
-    subgraph Backend["Microservicios Backend (Python + uv)"]
+    subgraph Backend["Backend Microservices (Python + uv)"]
         AIService["AI Query Service\n(FastAPI + Google ADK)"]
         MCPServer["Product MCP Server\n(FastMCP)"]
         BackofficeAPI["Backoffice Service\n(FastAPI + SQLAlchemy + RBAC)"]
     end
 
-    subgraph DataAndExternal["Datos y Servicios Externos"]
+    subgraph DataAndExternal["Data and External Services"]
         Postgres[("Relational Database\n(PostgreSQL)")]
         ExtProductAPI["External Product API\n(Docker Container - Read-Only)"]
     end
 
-    AnonUser -->|"HTTP / Navegador"| ClientUI
-    StaffUser -->|"HTTP / Navegador"| BackofficeUI
+    AnonUser -->|"HTTP / Browser"| ClientUI
+    StaffUser -->|"HTTP / Browser"| BackofficeUI
 
     ClientUI -->|"REST (HTTP POST / JSON)"| AIService
     BackofficeUI -->|"REST (HTTP / JSON + Auth)"| BackofficeAPI
 
     AIService -->|"MCP over HTTP (Streamable HTTP / SSE)"| MCPServer
-    AIService -->|"REST Interno (HTTP GET / JSON)"| BackofficeAPI
+    AIService -->|"Internal REST (HTTP GET / JSON)"| BackofficeAPI
 
     MCPServer -->|"HTTP REST (Read-Only)"| ExtProductAPI
     BackofficeAPI -->|"SQL / TCP (SQLAlchemy ORM)"| Postgres
@@ -44,55 +44,55 @@ flowchart LR
 
 ---
 
-## 2. Definición de la Arquitectura del Sistema
+## 2. System Architecture Definition
 
-### 2.1 Servicios y Componentes
+### 2.1 Services and Components
 
-| Componente | Tecnología Principal | Responsabilidad |
+| Component | Main Technology | Responsibility |
 | :--- | :--- | :--- |
-| **Client Web Interface** | HTML5, CSS3, JavaScript | Interfaz ligera tipo buscador/chat para que usuarios anónimos realicen preguntas en lenguaje natural sobre productos y disponibilidad de stock. |
-| **AI Query Service** | Python 3.11+, FastAPI, Google ADK | Servicio backend independiente que aloja uno o más agentes de IA. Interpreta la intención del usuario, orquesta llamadas a herramientas MCP (productos) y consulta stock por sucursal para construir una respuesta coherente. |
-| **Product MCP Server** | Python 3.11+, FastMCP | Servidor MCP implementado por el equipo que actúa como puente entre el agente de IA y la External Product API, exponiendo capacidades de consulta de catálogo como herramientas estandarizadas. |
-| **External Product API** | Contenedor Docker externo (REST) | Fuente de verdad de solo lectura para la información del catálogo de productos. No es modificable por el equipo. |
-| **Backoffice Service** | Python 3.11+, FastAPI, SQLAlchemy | Aplicación interna autenticada con control de acceso basado en roles (RBAC). Gestiona usuarios, sucursales y cantidades de stock; además expone un endpoint interno de solo lectura para consultar existencias. |
-| **Relational Database** | PostgreSQL | Persistencia relacional local para usuarios, roles, sucursales y stock por sucursal. |
+| **Client Web Interface** | HTML5, CSS3, JavaScript | Lightweight search/chat-style interface enabling anonymous users to ask natural-language questions about products and stock availability. |
+| **AI Query Service** | Python 3.11+, FastAPI, Google ADK | Independent backend service hosting one or more AI agents. Interprets user intent, orchestrates MCP tool calls (products), and queries branch stock to build a coherent response. |
+| **Product MCP Server** | Python 3.11+, FastMCP | Team-implemented MCP server acting as a bridge between the AI agent and the External Product API, exposing catalog lookup capabilities as standardized tools. |
+| **External Product API** | External Docker container (REST) | Read-only source of truth for product catalog data. Not modifiable by the team. |
+| **Backoffice Service** | Python 3.11+, FastAPI, SQLAlchemy | Authenticated internal application with role-based access control (RBAC). Manages users, branches, and stock quantities; also exposes a read-only internal endpoint to query stock levels. |
+| **Relational Database** | PostgreSQL | Local relational persistence for users, roles, branches, and per-branch stock. |
 
-### 2.2 Comunicación entre Servicios
+### 2.2 Inter-Service Communication
 
-- **Client Web Interface <-> AI Query Service:** Comunicación síncrona mediante **HTTP REST** (`POST /api/query` con payload JSON). El cliente envía la pregunta en texto plano y recibe la respuesta generada por el agente.
-- **AI Query Service <-> Product MCP Server:** Comunicación mediante el protocolo **MCP sobre HTTP (Streamable HTTP / SSE)** dentro de la red interna de Docker Compose. El agente de Google ADK descubre e invoca las herramientas expuestas por `FastMCP`.
-- **Product MCP Server <-> External Product API:** Comunicación mediante **HTTP REST** (peticiones `GET` de solo lectura) hacia el contenedor de la API externa.
-- **AI Query Service <-> Backoffice Service:** Comunicación interna mediante **HTTP REST** (`GET` de solo lectura hacia endpoints internos de stock) para obtener las cantidades disponibles por sucursal sin acoplar el servicio de IA directamente al esquema de PostgreSQL.
-- **Backoffice UI <-> Backoffice Service:** Comunicación mediante **HTTP REST** protegido con autenticación (JWT / Bearer Token) y validación de permisos **RBAC**.
-- **Backoffice Service <-> PostgreSQL:** Conexión TCP mediante **SQLAlchemy** (ORM y sesiones gestionadas con context managers).
+- **Client Web Interface <-> AI Query Service:** Synchronous communication over **HTTP REST** (`POST /api/query` with JSON payload). The client sends the plain-text question and receives the agent-generated answer.
+- **AI Query Service <-> Product MCP Server:** Communication using the **MCP over HTTP (Streamable HTTP / SSE)** protocol inside the internal Docker Compose network. The Google ADK agent discovers and invokes tools exposed by `FastMCP`.
+- **Product MCP Server <-> External Product API:** Communication over **HTTP REST** (read-only `GET` requests) to the external API container.
+- **AI Query Service <-> Backoffice Service:** Internal communication over **HTTP REST** (read-only `GET` requests to internal stock endpoints) to fetch available quantities per branch without coupling the AI service directly to the PostgreSQL schema.
+- **Backoffice UI <-> Backoffice Service:** Communication over **HTTP REST** protected by authentication (JWT / Bearer Token) and **RBAC** permission validation.
+- **Backoffice Service <-> PostgreSQL:** TCP connection using **SQLAlchemy** (ORM and sessions managed with context managers).
 
-### 2.3 Distribución y Propiedad de los Datos
+### 2.3 Data Distribution and Ownership
 
-1. **Datos almacenados localmente (PostgreSQL):**
-   - `users`: credenciales (hash), estado de cuenta y metadatos de usuario.
-   - `roles` / permisos (RBAC): definición de roles internos (ej. administrador, operador de sucursal).
-   - `branches`: catálogo de sucursales (identificador, nombre, ubicación).
-   - `stock`: relación entre `branch_id`, `product_id` (referencia externa) y `quantity`.
-   - *Restricción:* No se almacenan detalles descriptivos de productos (nombre, descripción, precio, categoría, etc.) en PostgreSQL.
+1. **Locally stored data (PostgreSQL):**
+   - `users`: credentials (hash), account status, and user metadata.
+   - `roles` / permissions (RBAC): internal role definitions (e.g., administrator, branch operator).
+   - `branches`: branch directory (ID, name, location).
+   - `stock`: relation between `branch_id`, `product_id` (external reference), and `quantity`.
+   - *Constraint:* No descriptive product details (name, description, price, category, etc.) are stored in PostgreSQL.
 
-2. **Datos provenientes de la External Product API:**
-   - Catálogo completo de productos (ID/SKU, nombre, descripción, categoría, precio y atributos).
-   - Datos estrictamente de **solo lectura**, consumidos bajo demanda a través del `Product MCP Server`.
+2. **Data from the External Product API:**
+   - Full product catalog (ID/SKU, name, description, category, price, and attributes).
+   - Strictly **read-only** data, consumed on demand through the `Product MCP Server`.
 
-### 2.4 Flujo de Acceso del Agente de IA a Productos y Stock
+### 2.4 AI Agent Access Flow for Products and Stock
 
-1. El usuario anónimo escribe una pregunta en la **Client Web Interface** (ej. *"¿Tienen disponible el producto X en la sucursal Centro?"*).
-2. La interfaz envía la pregunta vía `POST` al **AI Query Service**.
-3. El agente en **Google ADK** analiza la consulta y determina qué datos necesita:
-   - Para **detalles de producto** (buscar por nombre, obtener `product_id`, precio o características), invoca una herramienta del **Product MCP Server**, el cual consulta la **External Product API** y devuelve la metadata estructurada.
-   - Para **disponibilidad en sucursales**, el agente utiliza una herramienta interna que consulta el endpoint de stock del **Backoffice Service**, el cual lee las cantidades reales desde **PostgreSQL** usando SQLAlchemy.
-4. El agente combina la información del catálogo externo con las cantidades locales en PostgreSQL y redacta la respuesta final en lenguaje natural para el usuario.
+1. An anonymous user types a question in the **Client Web Interface** (e.g., *"Is product X available in the Centro branch?"*).
+2. The interface sends the question via `POST` to the **AI Query Service**.
+3. The **Google ADK** agent analyzes the query and determines what data it needs:
+   - For **product details** (searching by name, getting `product_id`, price, or attributes), it invokes a tool on the **Product MCP Server**, which queries the **External Product API** and returns structured metadata.
+   - For **branch availability**, the agent uses an internal tool that queries the **Backoffice Service** stock endpoint, which reads actual quantities from **PostgreSQL** via SQLAlchemy.
+4. The agent combines the external catalog information with local PostgreSQL quantities and writes the final natural-language answer for the user.
 
 ---
 
-## 3. Diseño de la Base de Datos Relacional (PostgreSQL)
+## 3. Relational Database Design (PostgreSQL)
 
-### 3.1 Diagrama Entidad-Relación (ERD)
+### 3.1 Entity-Relationship Diagram (ERD)
 
 ```mermaid
 erDiagram
@@ -112,9 +112,9 @@ erDiagram
     USERS {
         int user_id PK
         varchar username UK
-        text password_hash "Hash seguro (PBKDF2-HMAC-SHA256 / Argon2 / bcrypt)"
+        text password_hash "Secure hash (PBKDF2-HMAC-SHA256 / Argon2 / bcrypt)"
         int role_id FK
-        int branch_id FK "NULL para admin, NOT NULL para common"
+        int branch_id FK "NULL for admin, NOT NULL for common"
         varchar status "active | deleted (Soft-Delete)"
         timestamptz created_at
         timestamptz updated_at
@@ -123,103 +123,103 @@ erDiagram
     STOCK {
         int stock_id PK
         int branch_id FK
-        int product_id "ID externo (External Product API) - UK(branch_id, product_id)"
+        int product_id "External ID (External Product API) - UK(branch_id, product_id)"
         int quantity "CHECK (quantity >= 0)"
         timestamptz updated_at
     }
 
-    ROLES ||--o{ USERS : "asigna rol (1:N)"
-    BRANCHES |o--o{ USERS : "asigna sucursal (0..1:N)"
-    BRANCHES ||--o{ STOCK : "almacena inventario (1:N)"
+    ROLES ||--o{ USERS : "assigns role (1:N)"
+    BRANCHES |o--o{ USERS : "assigns branch (0..1:N)"
+    BRANCHES ||--o{ STOCK : "stores inventory (1:N)"
 ```
 
-### 3.2 Restricciones de Integridad y Reglas de Esquema
+### 3.2 Integrity Constraints and Schema Rules
 
-| Tabla | Restricción / Mecanismo PostgreSQL | Regla y Propósito |
+| Table | PostgreSQL Constraint / Mechanism | Rule and Purpose |
 | :--- | :--- | :--- |
-| `stock` | `UNIQUE (branch_id, product_id)` | Garantiza una única fila de existencias por producto en cada sucursal, evitando duplicados y habilitando operaciones idempotentes y atómicas de suma/resta (`INSERT ... ON CONFLICT` o `UPDATE` por clave compuesta). |
-| `stock` | `CHECK (quantity >= 0)` | Impide existencias negativas directamente a nivel del motor de base de datos, actuando como última línea de defensa ante condiciones de carrera o validaciones incompletas en la capa de aplicación. |
-| `users` | Regla de alcance de sucursal (`role_id` vs `branch_id`) en inicialización y capa RBAC | Aplicada en la inicialización y capa de servicio RBAC: todo usuario con rol `common` debe tener exactamente un `branch_id` asignado (`NOT NULL`), mientras que el único usuario `admin` mantiene `branch_id = NULL` porque gestiona usuarios y sucursales pero no opera stock. |
-| `users` | Unicidad de `admin` en inicialización y capa RBAC | Aplicada en la inicialización y capa de servicio RBAC (pudiendo reforzarse en producción con un índice único parcial sobre rol `admin` activo), asegurando que exista un único administrador inicial en el sistema. |
-| `roles`, `branches`, `users` | Claves únicas (`UK`) y `CHECK (status IN ('active', 'deleted'))` | Aseguran unicidad de nombres de rol (`admin`, `common`), nombres de sucursal y `username`, además de restringir los estados válidos para el borrado lógico de usuarios. |
+| `stock` | `UNIQUE (branch_id, product_id)` | Guarantees a single stock row per product in each branch, preventing duplicates and enabling idempotent, atomic add/remove operations (`INSERT ... ON CONFLICT` or composite-key `UPDATE`). |
+| `stock` | `CHECK (quantity >= 0)` | Prevents negative stock directly at the database engine level, acting as the last line of defense against race conditions or incomplete application-layer checks. |
+| `users` | Branch scope rule (`role_id` vs `branch_id`) during initialization and RBAC layer | Enforced at initialization and in the RBAC service layer: every `common` user must have exactly one assigned `branch_id` (`NOT NULL`), while the single `admin` user keeps `branch_id = NULL` because it manages users and branches without operating stock. |
+| `users` | `admin` uniqueness during initialization and RBAC layer | Enforced at initialization and in the RBAC service layer (and can be reinforced in production with a partial unique index on active `admin` role), ensuring a single initial administrator in the system. |
+| `roles`, `branches`, `users` | Unique keys (`UK`) and `CHECK (status IN ('active', 'deleted'))` | Ensure uniqueness of role names (`admin`, `common`), branch names, and `username`, while restricting valid statuses for user soft-deletion. |
 
-### 3.3 Justificación del Diseño de la Base de Datos (Por qué de cada decisión)
+### 3.3 Database Design Rationale (Why Each Decision Was Made)
 
-1. **Por qué NO existe una tabla `products` local (Frontera de datos y *Single Source of Truth*):** El catálogo de productos pertenece exclusivamente a la `External Product API` (solo lectura). Persistir únicamente `product_id` como referencia lógica en `stock` cumple la restricción obligatoria de no almacenar metadatos de producto (nombre, descripción, precio, imágenes) en PostgreSQL, evita datos obsoletos (*stale data*) ante cambios del proveedor y mantiene el bajo acoplamiento entre microservicios.
-2. **Por qué se separan `branches` y `stock` (Normalización 3NF y cardinalidad N:M con catálogo externo):** Una sucursal puede tener múltiples operadores asignados y decenas de productos distintos en inventario. Separar `stock` de `branches` evita duplicar datos de sucursal o usuarios por cada producto, habilita actualizaciones concurrentes seguras sobre filas individuales `(branch_id, product_id)` y delega en PostgreSQL la garantía de no negatividad (`quantity >= 0`).
-3. **Por qué `users` referencia directamente a `branches` (`branch_id` N:1) y a `roles` (RBAC estricto):** Las reglas del dominio exigen que un usuario común solo pueda estar asignado a **1 sucursal** y solo opere el stock de dicha sucursal, mientras que el administrador gestiona usuarios y asignaciones sin tocar inventario. Modelar `branch_id` como clave foránea directa en `users` (nullable solo para `admin`) impone estructuralmente la relación 1-sucursal-por-operador y simplifica la autorización RBAC en cada endpoint de FastAPI.
-4. **Por qué se utiliza borrado lógico (`status`) y `password_hash`:** El administrador debe poder dar de baja usuarios (*soft-delete*) y reasignar sucursales sin destruir el registro histórico ni romper referencias; además, almacenar exclusivamente `password_hash` con algoritmos adaptativos (PBKDF2-HMAC-SHA256 / Argon2 / bcrypt) protege las credenciales frente a accesos no autorizados a la base de datos.
+1. **Why there is NO local `products` table (Data Boundary and *Single Source of Truth*):** The product catalog belongs exclusively to the read-only `External Product API`. Storing only `product_id` as a logical reference in `stock` satisfies the hard requirement not to store product metadata (name, description, price, images) in PostgreSQL, avoids *stale data* when the provider updates catalog entries, and keeps microservices loosely coupled.
+2. **Why `branches` and `stock` are separated (3NF Normalization and N:M cardinality with external catalog):** A branch can have multiple assigned operators and dozens of distinct products in inventory. Separating `stock` from `branches` avoids duplicating branch or user data per product, enables safe concurrent updates on individual `(branch_id, product_id)` rows, and delegates the non-negativity guarantee (`quantity >= 0`) to PostgreSQL.
+3. **Why `users` directly references `branches` (`branch_id` N:1) and `roles` (Strict RBAC):** Domain rules require a common user to be assigned to **1 branch** and only operate that branch's stock, while the administrator manages users and assignments without touching inventory. Modeling `branch_id` as a direct foreign key on `users` (nullable only for `admin`) structurally enforces the 1-branch-per-operator relationship and simplifies RBAC checks in every FastAPI endpoint.
+4. **Why soft-delete (`status`) and `password_hash` are used:** Administrators must be able to deactivate users (*soft-delete*) and reassign branches without destroying historical records or breaking references; additionally, storing only `password_hash` with adaptive algorithms (PBKDF2-HMAC-SHA256 / Argon2 / bcrypt) protects credentials against unauthorized database access.
 
-### 3.4 Reglas de Validación de Stock e Inicialización Segura
+### 3.4 Stock Validation Rules and Secure Initialization
 
-Las cuatro reglas de integridad de inventario se aplican de forma simple en dos capas complementarias:
+The four inventory integrity rules are enforced simply across two complementary layers:
 
-1. **Capa de base de datos (PostgreSQL / SQLAlchemy):**
-   - `CHECK (quantity >= 0)` (`ck_stock_positive`) impide almacenar existencias negativas en `stock`.
-   - `UNIQUE (branch_id, product_id)` (`uq_branch_product`) asegura una única fila de stock por producto y sucursal.
-   - `FOREIGN KEY (branch_id)` obliga a referenciar una sucursal válida existente en `branches`.
-2. **Capa de aplicación (`update_stock` en `src/hbentory/backoffice/seed.py`):**
-   - Exige que `quantity` sea un entero positivo (`int` distinto de `bool` y `> 0`).
-   - Verifica en sesión que `branch_id` exista en `branches`.
-   - Cuando `check_api=True`, consulta `GET {PRODUCT_API_URL}/api/v1/products/{product_id}` para confirmar que el `product_id` existe en la External Product API (`HTTP 200`).
-   - Rechaza operaciones `remove` que dejarían el stock resultante por debajo de `0`.
-3. **Inicialización segura de contraseñas (`hash_password`):**
-   - El seed genera un salt aleatorio de 16 bytes con `secrets.token_hex(16)` y deriva el hash con `hashlib.pbkdf2_hmac("sha256", ..., 100_000)`, almacenando el formato `salt$digest` sin guardar contraseñas en texto plano.
-
----
-
-## 4. Registro de Decisiones de Comunicación (ADR)
-
-### Decisión 1: Backoffice — REST + HTML/CSS/JS vs. Server-Side Rendering (SSR)
-
-- **Opción seleccionada:** **REST API (FastAPI) + Frontend desacoplado (HTML/CSS/JS)**.
-- **Beneficio principal:** Separa claramente la lógica de negocio y el acceso a datos de la presentación. FastAPI genera documentación OpenAPI automática para probar los endpoints de autenticación, RBAC y stock, y la misma API REST sirve tanto al panel Backoffice como a las consultas internas de stock del `AI Query Service`.
-- **Trade-off / Limitación principal:** Requiere gestionar explícitamente en el cliente el envío de tokens de autenticación, estados de carga y configuración de CORS, lo que añade un poco más de código frontend frente a renderizar plantillas HTML directamente en el servidor con Jinja2.
-
-### Decisión 2: Client Web Interface — REST vs. WebSockets
-
-- **Opción seleccionada:** **REST (HTTP POST estándar)**.
-- **Beneficio principal:** Máxima simplicidad de implementación, pruebas y depuración para un flujo directo de pregunta-respuesta. Evita mantener conexiones persistentes, manejar reconexiones en el navegador o gestionar estado de sockets en el backend.
-- **Trade-off / Limitación principal:** No permite streaming progresivo de tokens ni actualizaciones push en tiempo real; el usuario debe esperar a que el agente complete toda la inferencia y las llamadas a herramientas antes de ver la respuesta.
-
-### Decisión 3: AI Query Service <-> Product MCP Server
-
-- **Opción seleccionada:** **MCP sobre HTTP (Streamable HTTP / SSE) con FastMCP**.
-- **Beneficio principal:** Permite ejecutar el `AI Query Service` y el `Product MCP Server` como microservicios independientes en contenedores Docker separados (desacoplamiento de procesos, despliegue y dependencias).
-- **Trade-off / Limitación principal:** Introduce latencia de red local entre contenedores y exige configurar timeouts, manejo de errores HTTP y URLs de servicio en variables de entorno, en comparación con la comunicación directa por `stdio` en un mismo proceso.
+1. **Database layer (PostgreSQL / SQLAlchemy):**
+   - `CHECK (quantity >= 0)` (`ck_stock_positive`) prevents negative stock quantities in `stock`.
+   - `UNIQUE (branch_id, product_id)` (`uq_branch_product`) ensures a single stock row per product and branch.
+   - `FOREIGN KEY (branch_id)` requires referencing an existing valid branch in `branches`.
+2. **Application layer (`update_stock` in `src/hbentory/backoffice/seed.py`):**
+   - Requires `quantity` to be a positive integer (`int`, not `bool`, and `> 0`).
+   - Verifies within the session that `branch_id` exists in `branches`.
+   - When `check_api=True`, queries `GET {PRODUCT_API_URL}/api/v1/products/{product_id}` to confirm that `product_id` exists in the External Product API (`HTTP 200`).
+   - Rejects `remove` operations that would bring resulting stock below `0`.
+3. **Secure password initialization (`hash_password`):**
+   - The seed generates a random 16-byte salt with `secrets.token_hex(16)` and derives the hash with `hashlib.pbkdf2_hmac("sha256", ..., 100_000)`, storing the `salt$digest` format without saving plaintext passwords.
 
 ---
 
-## 5. Definición del Producto Mínimo Viable (MVP)
+## 4. Architecture Decision Records (ADR)
 
-El objetivo del MVP es garantizar la integración completa de punta a punta de todos los componentes obligatorios antes de añadir mejoras secundarias.
+### Decision 1: Backoffice — REST + HTML/CSS/JS vs. Server-Side Rendering (SSR)
 
-### 5.1 Qué se implementará primero (Core del MVP)
+- **Selected option:** **REST API (FastAPI) + Decoupled Frontend (HTML/CSS/JS)**.
+- **Main benefit:** Cleanly separates business logic and data access from presentation. FastAPI automatically generates OpenAPI docs for testing authentication, RBAC, and stock endpoints, and the same REST API serves both the Backoffice UI and internal stock queries from the `AI Query Service`.
+- **Main trade-off / limitation:** Requires explicit client-side handling of auth tokens, loading states, and CORS configuration, adding slightly more frontend code compared to rendering HTML templates directly on the server with Jinja2.
 
-1. **Infraestructura base (`compose.yml`):** Orquestación de los servicios (`postgres`, `external-product-api`, `backoffice`, `product-mcp-server`, `ai-service`, `client-web`) en una red interna común.
-2. **Esquema en PostgreSQL y Backoffice Service:**
-   - Modelos SQLAlchemy para `users`, `roles`, `branches` y `stock`.
-   - Autenticación con FastAPI (login con JWT) y RBAC básico (ej. `admin` vs `staff`).
-   - Endpoints REST CRUD para gestionar sucursales y actualizar stock, más un endpoint interno de lectura de stock.
-   - Interfaz HTML/CSS/JS mínima funcional para login y gestión de stock.
+### Decision 2: Client Web Interface — REST vs. WebSockets
+
+- **Selected option:** **REST (standard HTTP POST)**.
+- **Main benefit:** Maximum simplicity for implementation, testing, and debugging in a direct request-response flow. Avoids maintaining persistent connections, browser reconnection logic, or backend socket state.
+- **Main trade-off / limitation:** Does not support progressive token streaming or real-time push updates; the user must wait for the agent to finish full inference and tool calls before seeing the response.
+
+### Decision 3: AI Query Service <-> Product MCP Server
+
+- **Selected option:** **MCP over HTTP (Streamable HTTP / SSE) with FastMCP**.
+- **Main benefit:** Allows running the `AI Query Service` and `Product MCP Server` as independent microservices in separate Docker containers (decoupling processes, deployments, and dependencies).
+- **Main trade-off / limitation:** Introduces local network latency between containers and requires configuring timeouts, HTTP error handling, and service URLs via environment variables, compared to direct in-process `stdio` communication.
+
+---
+
+## 5. Minimum Viable Product (MVP) Definition
+
+The goal of the MVP is to guarantee complete end-to-end integration of all mandatory components before adding secondary improvements.
+
+### 5.1 What Will Be Implemented First (MVP Core)
+
+1. **Base infrastructure (`compose.yml`):** Orchestration of services (`postgres`, `external-product-api`, `backoffice`, `product-mcp-server`, `ai-service`, `client-web`) on a shared internal network.
+2. **PostgreSQL schema and Backoffice Service:**
+   - SQLAlchemy models for `users`, `roles`, `branches`, and `stock`.
+   - FastAPI authentication (JWT login) and basic RBAC (e.g., `admin` vs `staff`).
+   - CRUD REST endpoints to manage branches and update stock, plus an internal read-only stock endpoint.
+   - Minimal working HTML/CSS/JS interface for login and stock management.
 3. **Product MCP Server:**
-   - Servidor con `FastMCP` exponiendo herramientas esenciales de solo lectura sobre la External Product API (listar/buscar productos y obtener detalle por ID).
+   - `FastMCP` server exposing essential read-only tools over the External Product API (list/search products and fetch details by ID).
 4. **AI Query Service:**
-   - Servicio FastAPI con agente de Google ADK conectado al `Product MCP Server` y con capacidad de consultar el stock del Backoffice.
-   - Endpoint `POST` que recibe una pregunta y devuelve la respuesta en JSON.
+   - FastAPI service with a Google ADK agent connected to the `Product MCP Server` and able to query Backoffice stock.
+   - `POST` endpoint that receives a question and returns the response in JSON.
 5. **Client Web Interface:**
-   - Página estática simple con cuadro de texto/chat anónimo conectada vía `fetch` REST al `AI Query Service`.
+   - Simple static page with an anonymous text box/chat connected via REST `fetch` to the `AI Query Service`.
 
-### 5.2 Qué se dejará para después (Post-MVP)
+### 5.2 What Will Be Deferred (Post-MVP)
 
-- Streaming de respuestas en tiempo real (migración o soporte paralelo de WebSockets / SSE hacia el cliente).
-- Historial de conversaciones persistente por sesión de usuario en la Client Web Interface.
-- Caché (ej. Redis) para respuestas frecuentes de la External Product API.
-- Auditoría detallada de movimientos de inventario (log histórico de cambios de stock).
+- Real-time response streaming (migration or parallel WebSockets / SSE support to the client).
+- Persistent per-session conversation history in the Client Web Interface.
+- Caching (e.g., Redis) for frequent External Product API responses.
+- Detailed inventory movement auditing (historical log of stock changes).
 
-### 5.3 Funcionalidades opcionales (Solo si alcanza el tiempo)
+### 5.3 Optional Features (Only If Time Permits)
 
-- Filtros avanzados, búsqueda y paginación en las tablas del Backoffice UI.
-- Exportación de reportes de stock por sucursal (CSV/JSON).
-- Arquitectura multi-agente especializada en Google ADK (ej. agente de catálogo separado de agente de inventario).
-- Suite automatizada de pruebas de integración end-to-end en CI.
+- Advanced filtering, search, and pagination in Backoffice UI tables.
+- Branch stock report exports (CSV/JSON).
+- Specialized multi-agent architecture in Google ADK (e.g., separate catalog agent and inventory agent).
+- Automated end-to-end integration test suite in CI.
