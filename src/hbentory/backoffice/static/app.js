@@ -5,161 +5,91 @@ let branches = [];
 const products = new Map();
 
 const $ = (id) => document.getElementById(id);
-
-function showMsg(text) {
-  const el = $("msg");
-  el.textContent = text;
-  el.classList.toggle("hidden", !text);
-}
-
-function showView(name) {
-  $("login-view").classList.toggle("hidden", name !== "login");
-  $("common-view").classList.toggle("hidden", name !== "common");
-  $("admin-view").classList.toggle("hidden", name !== "admin");
+const el = (tag, props = {}, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+};
+const showMsg = (text) => { $("msg").textContent = text; $("msg").classList.toggle("hidden", !text); };
+const showView = (name) => {
+  for (const v of ["login", "common", "admin"]) $(`${v}-view`).classList.toggle("hidden", name !== v);
   $("user-bar").classList.toggle("hidden", name === "login");
-}
+};
+const run = async (fn) => { showMsg(""); try { await fn(); } catch (err) { showMsg(err.message); } };
+const onSubmit = (id, fn) => { $(id).onsubmit = (e) => { e.preventDefault(); run(() => fn(e)); }; };
+const mkBtn = (text, fn, disabled = false) =>
+  el("button", { type: "button", textContent: text, disabled, onclick: () => run(fn) });
+const setRows = (id, rows) => $(id).replaceChildren(...rows.map((vals) =>
+  el("tr", {}, ...vals.map((v) => (v instanceof Node ? el("td", {}, v) : el("td", { textContent: String(v) }))))
+));
 
-async function api(url, opts = {}) {
-  const headers = new Headers(opts.headers || {});
+async function api(url, { json, headers: h, ...rest } = {}) {
+  const headers = new Headers(h || {});
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(url, { ...opts, headers });
+  if (json !== undefined) { headers.set("Content-Type", "application/json"); rest.body = JSON.stringify(json); }
+  const res = await fetch(url, { ...rest, headers });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     if (res.status === 401 && token && !url.startsWith("/auth/login")) logout();
-    const detail = data?.detail;
-    throw new Error(typeof detail === "string" ? detail : `Error ${res.status}`);
+    throw new Error(typeof data?.detail === "string" ? data.detail : `Error ${res.status}`);
   }
   return data;
 }
 
 function logout(message = "") {
-  token = "";
-  me = null;
+  token = ""; me = null;
   sessionStorage.removeItem(TOKEN_KEY);
   $("stock-result").textContent = "";
   showView("login");
   showMsg(message);
 }
 
-function fillBranches(selectEl, selectedId = null) {
-  selectEl.replaceChildren();
-  for (const b of branches) {
-    const opt = document.createElement("option");
-    opt.value = String(b.branch_id);
-    opt.textContent = `${b.name} (${b.location})`;
-    if (selectedId === b.branch_id) opt.selected = true;
-    selectEl.appendChild(opt);
-  }
-}
+const fillBranches = (sel, selectedId = null) => sel.replaceChildren(...branches.map((b) => el("option", {
+  value: String(b.branch_id), textContent: `${b.name} (${b.location})`, selected: selectedId === b.branch_id,
+})));
 
 async function loadProducts(q = "") {
   const qs = new URLSearchParams({ limit: "100" });
   if (q.trim()) qs.set("q", q.trim());
   const data = await api(`/products?${qs}`);
-  const sel = $("product-select");
-  sel.replaceChildren();
-  for (const p of data.results || []) {
+  $("product-select").replaceChildren(...(data.results || []).map((p) => {
     products.set(p.id, p);
-    const opt = document.createElement("option");
-    opt.value = String(p.id);
-    opt.textContent = `#${p.id} | ${p.sku} - ${p.name} ($${p.unit_price})`;
-    sel.appendChild(opt);
-  }
+    return el("option", { value: String(p.id), textContent: `#${p.id} | ${p.sku} - ${p.name} ($${p.unit_price})` });
+  }));
 }
 
 async function loadStock() {
   const rows = await api("/stock?in_stock_only=true");
-  const tbody = $("stock-body");
-  tbody.replaceChildren();
-  for (const row of rows) {
-    let p = products.get(row.product_id);
-    if (!p) {
-      p = await api(`/products/${row.product_id}`).catch(() => null);
-      if (p) products.set(p.id, p);
-    }
-    const tr = document.createElement("tr");
-    for (const val of [row.product_id, p?.sku || "-", p?.name || `#${row.product_id}`, row.quantity]) {
-      const td = document.createElement("td");
-      td.textContent = String(val);
-      tr.appendChild(td);
-    }
-    tbody.appendChild(tr);
-  }
+  const missing = [...new Set(rows.map((r) => r.product_id))].filter((id) => !products.has(id));
+  await Promise.all(missing.map((id) => api(`/products/${id}`).then((p) => products.set(p.id, p)).catch(() => null)));
+  setRows("stock-body", rows.map((r) => {
+    const p = products.get(r.product_id);
+    return [r.product_id, p?.sku || "-", p?.name || `#${r.product_id}`, r.quantity];
+  }));
 }
 
 async function loadUsers() {
   const users = await api("/users");
-  const tbody = $("users-body");
-  tbody.replaceChildren();
-  for (const u of users) {
-    const tr = document.createElement("tr");
-    const branch = branches.find((b) => b.branch_id === u.branch_id);
-    for (const val of [u.user_id, u.username, branch ? branch.name : "-", u.status]) {
-      const td = document.createElement("td");
-      td.textContent = String(val);
-      tr.appendChild(td);
-    }
-    const actTd = document.createElement("td");
-    if (me && u.user_id === me.user_id) {
-      actTd.textContent = "Admin";
-    } else {
-      const wrap = document.createElement("div");
-      wrap.className = "row";
-
-      const bSel = document.createElement("select");
+  setRows("users-body", users.map((u) => {
+    const b = branches.find((x) => x.branch_id === u.branch_id);
+    let act = "Admin";
+    if (!me || u.user_id !== me.user_id) {
+      const bSel = el("select");
       fillBranches(bSel, u.branch_id);
-      const bBtn = document.createElement("button");
-      bBtn.type = "button";
-      bBtn.textContent = "Cambiar sucursal";
-      bBtn.onclick = async () => {
-        try {
-          await api(`/users/${u.user_id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ branch_id: Number(bSel.value) }),
-          });
-          showMsg(`Sucursal actualizada para ${u.username}`);
-          await loadUsers();
-        } catch (e) { showMsg(e.message); }
+      const pIn = el("input", { type: "password", placeholder: "Nueva clave", size: 10 });
+      const actUser = (method, getJson, msg, after) => async () => {
+        await api(`/users/${u.user_id}`, getJson ? { method, json: getJson() } : { method });
+        showMsg(msg);
+        await after();
       };
-
-      const pIn = document.createElement("input");
-      pIn.type = "password";
-      pIn.placeholder = "Nueva clave";
-      pIn.size = 10;
-      const pBtn = document.createElement("button");
-      pBtn.type = "button";
-      pBtn.textContent = "Cambiar clave";
-      pBtn.onclick = async () => {
-        try {
-          await api(`/users/${u.user_id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ password: pIn.value }),
-          });
-          pIn.value = "";
-          showMsg(`Contrasena actualizada para ${u.username}`);
-        } catch (e) { showMsg(e.message); }
-      };
-
-      const dBtn = document.createElement("button");
-      dBtn.type = "button";
-      dBtn.textContent = "Eliminar";
-      dBtn.disabled = u.status === "deleted";
-      dBtn.onclick = async () => {
-        try {
-          await api(`/users/${u.user_id}`, { method: "DELETE" });
-          showMsg(`Usuario ${u.username} eliminado (soft-delete)`);
-          await loadUsers();
-        } catch (e) { showMsg(e.message); }
-      };
-
-      wrap.append(bSel, bBtn, pIn, pBtn, dBtn);
-      actTd.appendChild(wrap);
+      act = el("div", { className: "row" },
+        bSel, mkBtn("Cambiar sucursal", actUser("PATCH", () => ({ branch_id: Number(bSel.value) }), `Sucursal actualizada para ${u.username}`, loadUsers)),
+        pIn, mkBtn("Cambiar clave", actUser("PATCH", () => ({ password: pIn.value }), `Contrasena actualizada para ${u.username}`, () => { pIn.value = ""; })),
+        mkBtn("Eliminar", actUser("DELETE", null, `Usuario ${u.username} eliminado (soft-delete)`, loadUsers), u.status === "deleted")
+      );
     }
-    tr.appendChild(actTd);
-    tbody.appendChild(tr);
-  }
+    return [u.user_id, u.username, b ? b.name : "-", u.status, act];
+  }));
 }
 
 async function initSession() {
@@ -181,83 +111,35 @@ async function initSession() {
       await loadProducts().catch((e) => showMsg(e.message));
       await loadStock();
     }
-  } catch (e) {
-    logout(e.message);
-  }
+  } catch (e) { logout(e.message); }
 }
 
-$("login-form").onsubmit = async (e) => {
-  e.preventDefault();
-  showMsg("");
-  try {
-    const body = new URLSearchParams({
-      username: $("login-user").value.trim(),
-      password: $("login-pass").value,
-    });
-    const res = await api("/auth/login", { method: "POST", body });
-    token = res.access_token;
-    sessionStorage.setItem(TOKEN_KEY, token);
-    await initSession();
-  } catch (err) { showMsg(err.message); }
-};
-
+onSubmit("login-form", async () => {
+  const body = new URLSearchParams({ username: $("login-user").value.trim(), password: $("login-pass").value });
+  token = (await api("/auth/login", { method: "POST", body })).access_token;
+  sessionStorage.setItem(TOKEN_KEY, token);
+  await initSession();
+});
 $("logout-btn").onclick = () => logout();
 $("product-select").onchange = () => { $("stock-result").textContent = ""; };
-
-$("search-form").onsubmit = async (e) => {
-  e.preventDefault();
-  showMsg("");
-  try { await loadProducts($("search-q").value); } catch (err) { showMsg(err.message); }
-};
-
+onSubmit("search-form", () => loadProducts($("search-q").value));
 $("check-btn").onclick = async () => {
   showMsg("");
   const pid = Number($("product-select").value);
   if (!pid) return;
-  try {
-    const s = await api(`/stock/${pid}`);
-    $("stock-result").textContent = `Disponible: ${s.quantity} unidades`;
-  } catch (err) {
-    $("stock-result").textContent = err.message === "Stock item not found" ? "Disponible: 0 unidades" : err.message;
-  }
+  try { $("stock-result").textContent = `Disponible: ${(await api(`/stock/${pid}`)).quantity} unidades`; }
+  catch (err) { $("stock-result").textContent = err.message === "Stock item not found" ? "Disponible: 0 unidades" : err.message; }
 };
-
-$("stock-form").onsubmit = async (e) => {
-  e.preventDefault();
-  showMsg("");
-  try {
-    const s = await api("/stock", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        product_id: Number($("product-select").value),
-        quantity: Number($("stock-qty").value),
-        operation: $("stock-op").value,
-      }),
-    });
-    $("stock-result").textContent = `Disponible: ${s.quantity} unidades`;
-    showMsg(`Stock actualizado: ${s.quantity} unidades`);
-    await loadStock();
-  } catch (err) { showMsg(err.message); }
-};
-
-$("create-user-form").onsubmit = async (e) => {
-  e.preventDefault();
-  showMsg("");
-  try {
-    const u = await api("/users", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username: $("new-user").value.trim(),
-        password: $("new-pass").value,
-        branch_id: Number($("new-branch").value),
-      }),
-    });
-    e.target.reset();
-    showMsg(`Usuario ${u.username} creado`);
-    await loadUsers();
-  } catch (err) { showMsg(err.message); }
-};
-
+onSubmit("stock-form", async () => {
+  const s = await api("/stock", { method: "POST", json: { product_id: Number($("product-select").value), quantity: Number($("stock-qty").value), operation: $("stock-op").value } });
+  $("stock-result").textContent = `Disponible: ${s.quantity} unidades`;
+  showMsg(`Stock actualizado: ${s.quantity} unidades`);
+  await loadStock();
+});
+onSubmit("create-user-form", async (e) => {
+  const u = await api("/users", { method: "POST", json: { username: $("new-user").value.trim(), password: $("new-pass").value, branch_id: Number($("new-branch").value) } });
+  e.target.reset();
+  showMsg(`Usuario ${u.username} creado`);
+  await loadUsers();
+});
 initSession();

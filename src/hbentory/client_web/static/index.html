@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HBentory - Elio UZ</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <main class="chat-card" aria-label="Chat de HBentory">
+    <header class="chat-header">
+      <h1 class="chat-title">HBentory Project - Elio UZ</h1>
+    </header>
+
+    <section
+      id="chat-messages"
+      class="chat-messages"
+      role="log"
+      aria-live="polite"
+      aria-label="Historial de mensajes"
+    ></section>
+
+    <p id="error-msg" role="alert" hidden></p>
+
+    <form id="chat-form" class="chat-form" novalidate>
+      <label for="query-input" class="sr-only">Consulta sobre productos o stock</label>
+      <input
+        id="query-input"
+        class="chat-input"
+        type="text"
+        required
+        autocomplete="off"
+        placeholder="Pregunta algo!"
+      >
+      <button id="submit-btn" class="chat-submit" type="submit">Enviar</button>
+    </form>
+  </main>
+</body>
+</html>

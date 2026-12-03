@@ -1,0 +1,1 @@
+"""Backoffice inventory management service."""

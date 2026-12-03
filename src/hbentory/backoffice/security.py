@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 import jwt
 from dotenv import load_dotenv
 from pwdlib import PasswordHash
+from pwdlib.exceptions import HashVerificationError, UnknownHashError
 
 load_dotenv()
 jwt_key = os.getenv("JWT_SECRET_KEY")
@@ -15,7 +16,10 @@ def hash_password(password: str) -> str:
     return password_hash.hash(password=password)
 
 def verify_password(plain_pass: str, hashed_pass: str) -> bool:
-    return password_hash.verify(plain_pass, hashed_pass)
+    try:
+        return password_hash.verify(plain_pass, hashed_pass)
+    except (UnknownHashError, HashVerificationError):
+        return False
 
 def _get_secret_key() -> str:
     if jwt_key is None or jwt_key == '':
